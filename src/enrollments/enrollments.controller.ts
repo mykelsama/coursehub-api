@@ -1,10 +1,12 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
 import { EnrollmentsService } from './enrollments.service.js';
 import { CreateEnrollmentDto } from './dto/create-enrollment.dto.js';
 import { EnrollmentsQueryDto } from './dto/enrollments-query.dto.js';
 import { ParseIntPipe } from '../students/pipes/parse-int.pipe.js';
 
-@Controller('enrollments')
+@ApiTags('enrollments')
+@Controller({ path: 'enrollments', version: '1' })
 export class EnrollmentsController {
   constructor(private readonly enrollmentsService: EnrollmentsService) {}
 

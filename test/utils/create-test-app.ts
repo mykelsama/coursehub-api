@@ -4,7 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
-import { configureApp } from '../../src/app.setup.js';
+import { configureApp, setupDocs } from '../../src/app.setup.js';
 import { User } from '../../src/users/entities/user.entity.js';
 import { UserRole } from '../../src/users/user-role.enum.js';
 
@@ -17,7 +17,9 @@ export type TestApp = {
  * Arranca la aplicación completa (rutas, guards, pipes, filter, persistencia)
  * y deja la base de pruebas vacía con el esquema actual de las entidades.
  */
-export async function createTestApp(): Promise<TestApp> {
+export async function createTestApp(
+  options: { docs?: boolean } = {},
+): Promise<TestApp> {
   const moduleFixture = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
@@ -26,6 +28,9 @@ export async function createTestApp(): Promise<TestApp> {
     logger: false,
   });
   configureApp(app);
+  if (options.docs) {
+    setupDocs(app);
+  }
   await app.init();
 
   const dataSource = app.get(DataSource);
@@ -56,7 +61,7 @@ export async function createUserAndLogin(
   const password = 'Practica-e2e-123';
 
   const registered = await request(app.getHttpServer())
-    .post('/auth/register')
+    .post('/v1/auth/register')
     .send({ email, password })
     .expect(201);
 
@@ -65,7 +70,7 @@ export async function createUserAndLogin(
   }
 
   const login = await request(app.getHttpServer())
-    .post('/auth/login')
+    .post('/v1/auth/login')
     .send({ email, password })
     .expect(200);
 

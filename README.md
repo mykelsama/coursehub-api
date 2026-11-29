@@ -651,14 +651,14 @@ Al iniciar, la aplicación registra el ambiente y el valor de `synchronize` (sin
 
 | Método | Ruta | Descripción |
 |--------|------|-------------|
-| GET | `/courses` | Lista paginada con filtros y orden |
-| GET | `/courses/:id` | Consulta un curso |
-| POST | `/courses` | Crea un curso |
-| PATCH | `/courses/:id` | Modifica un curso parcialmente |
-| DELETE | `/courses/:id` | Elimina un curso sin matrículas |
-| GET | `/courses/:id/enrollments` | Matrículas de un curso |
+| GET | `/v1/courses` | Lista paginada con filtros y orden |
+| GET | `/v1/courses/:id` | Consulta un curso |
+| POST | `/v1/courses` | Crea un curso |
+| PATCH | `/v1/courses/:id` | Modifica un curso parcialmente |
+| DELETE | `/v1/courses/:id` | Elimina un curso sin matrículas |
+| GET | `/v1/courses/:id/enrollments` | Matrículas de un curso |
 
-Parámetros de `GET /courses`:
+Parámetros de `GET /v1/courses`:
 
 | Parámetro | Descripción | Valores | Por defecto |
 |-----------|-------------|---------|-------------|
@@ -673,23 +673,23 @@ Parámetros de `GET /courses`:
 
 | Método | Ruta | Descripción |
 |--------|------|-------------|
-| GET | `/students` | Lista con filtros opcionales: `career`, `semester`, `isActive` |
-| GET | `/students/:id` | Consulta un estudiante |
-| POST | `/students` | Registra un estudiante |
-| PATCH | `/students/:id` | Modifica un estudiante parcialmente |
-| PATCH | `/students/:id/status` | Cambia solo `isActive` |
-| DELETE | `/students/:id` | Elimina un estudiante activo y sin matrículas |
-| GET | `/students/:id/enrollments` | Matrículas de un estudiante |
+| GET | `/v1/students` | Lista con filtros opcionales: `career`, `semester`, `isActive` |
+| GET | `/v1/students/:id` | Consulta un estudiante |
+| POST | `/v1/students` | Registra un estudiante |
+| PATCH | `/v1/students/:id` | Modifica un estudiante parcialmente |
+| PATCH | `/v1/students/:id/status` | Cambia solo `isActive` |
+| DELETE | `/v1/students/:id` | Elimina un estudiante activo y sin matrículas |
+| GET | `/v1/students/:id/enrollments` | Matrículas de un estudiante |
 
 ### Matrículas
 
 | Método | Ruta | Descripción |
 |--------|------|-------------|
-| GET | `/enrollments` | Búsqueda con filtros y paginación |
-| POST | `/enrollments` | Registra una matrícula |
-| DELETE | `/enrollments/:id` | Cancela una matrícula |
+| GET | `/v1/enrollments` | Búsqueda con filtros y paginación |
+| POST | `/v1/enrollments` | Registra una matrícula |
+| DELETE | `/v1/enrollments/:id` | Cancela una matrícula |
 
-Parámetros de `GET /enrollments`:
+Parámetros de `GET /v1/enrollments`:
 
 | Parámetro | Descripción | Valores | Por defecto |
 |-----------|-------------|---------|-------------|
@@ -705,7 +705,7 @@ Parámetros de `GET /enrollments`:
 Listado de cursos, página 2, ordenado por título:
 
 ```
-GET /courses?level=beginner&page=2&limit=3&sortBy=title&order=ASC
+GET /v1/courses?level=beginner&page=2&limit=3&sortBy=title&order=ASC
 ```
 
 ```json
@@ -720,7 +720,7 @@ GET /courses?level=beginner&page=2&limit=3&sortBy=title&order=ASC
 Búsqueda de matrículas de estudiantes activos:
 
 ```
-GET /enrollments?search=nest&activeOnly=true&page=1&limit=5
+GET /v1/enrollments?search=nest&activeOnly=true&page=1&limit=5
 ```
 
 ```json
@@ -773,12 +773,12 @@ El registro nunca acepta un rol: un cuerpo con `role` responde `400`. Los roles 
 
 | Ruta | Acceso |
 |------|--------|
-| `POST /auth/register`, `POST /auth/login` | Pública (el login tiene límite de solicitudes) |
-| `GET /auth/me` | Requiere JWT |
-| `GET /courses`, `GET /courses/:id`, `GET /courses/:id/enrollments` | Pública |
-| `POST /courses` | JWT y rol `teacher` o `admin`; el curso queda a nombre de quien lo crea |
-| `PATCH /courses/:id` | JWT y rol `teacher` o `admin`; un docente solo modifica sus propios cursos |
-| `DELETE /courses/:id` | JWT y rol `admin` (ruta exclusiva de administración) |
+| `POST /v1/auth/register`, `POST /v1/auth/login` | Pública (el login tiene límite de solicitudes) |
+| `GET /v1/auth/me` | Requiere JWT |
+| `GET /v1/courses`, `GET /v1/courses/:id`, `GET /v1/courses/:id/enrollments` | Pública |
+| `POST /v1/courses` | JWT y rol `teacher` o `admin`; el curso queda a nombre de quien lo crea |
+| `PATCH /v1/courses/:id` | JWT y rol `teacher` o `admin`; un docente solo modifica sus propios cursos |
+| `DELETE /v1/courses/:id` | JWT y rol `admin` (ruta exclusiva de administración) |
 
 La propiedad de un curso se toma del usuario autenticado, nunca del cuerpo de la petición. Los cursos sin propietario solo los modifica un administrador.
 
@@ -862,3 +862,40 @@ El proyecto usa **pnpm** (no hay `package-lock.json`), por eso el flujo usa `pnp
 | `proxy-addr` (critical), `body-parser` (high), `qs` (moderate), `multer` (high) | `@nestjs/platform-express` → `express` | Actualizar `@nestjs/platform-express` cuando publique versiones corregidas, o usar `pnpm.overrides` y volver a correr unitarias + e2e |
 
 El resto son dependencias de desarrollo (`vite`, `vitest`, `@nestjs/cli`, etc.) que no se despliegan.
+
+## Documentación OpenAPI (semana 14 · sesión 27)
+
+Con la aplicación en marcha (fuera de producción):
+
+- Interfaz interactiva: `http://localhost:3000/docs`
+- Documento OpenAPI en JSON: `http://localhost:3000/docs-json` (importable en Postman, Insomnia o generadores de clientes)
+
+La documentación se genera con `@nestjs/swagger` desde los decoradores (`src/app.setup.ts → setupDocs`) y **no se publica cuando `NODE_ENV=production`**. Para cursos y autenticación se documentan los DTO de entrada (campos, ejemplos, valores permitidos), las respuestas exitosas y los errores relevantes (`400`, `401`, `403`, `404`, `409`, `429`), todos con la forma pública `{ statusCode, path, timestamp, message }` (`ErrorResponseDto`). Las rutas protegidas declaran el esquema **Bearer JWT**: en `/docs`, pulsa **Authorize** y pega el `accessToken` de `POST /v1/auth/login`.
+
+`test/docs.e2e-spec.ts` compara el documento con la API real: si una ruta, su seguridad o el DTO de creación cambian sin actualizar la documentación, la prueba falla.
+
+## Versionado y colección de cliente (semana 14 · sesión 28)
+
+La API usa **versionado por URI**: las rutas de recursos son `/v1/auth`, `/v1/courses`, `/v1/students` y `/v1/enrollments`. `GET /` y `/welcome` siguen sin versión porque no forman parte del contrato de recursos. El versionado se activa en `configureApp`, antes de generar el documento OpenAPI, por lo que `/docs` muestra las rutas reales. **Cambio incompatible:** las rutas sin versión (`/courses`, `/auth/login`…) ya no existen y responden `404`; los clientes deben anteponer `/v1`.
+
+### Colección Postman
+
+`postman/coursehub.postman_collection.json` (formato Postman v2.1) contiene el flujo de un cliente, con pruebas en cada solicitud:
+
+1. **Autenticación**: registro (correo único por ejecución), inicio de sesión (guarda el token) y `GET /v1/auth/me`.
+2. **Lectura pública**: `GET /v1/courses`.
+3. **Errores de autorización**: crear curso sin token → `401` y como student → `403`; verifica que el cliente recibe la forma pública del error y un mensaje mostrable.
+4. **Escritura protegida (opcional)**: inicio de sesión teacher, crear curso → `201`, actualizarlo → `200` y que otro usuario lo modifique → `403`. Se omite si no se definen `teacherEmail`/`teacherPassword`.
+
+`postman/local.postman_environment.json` solo tiene valores de práctica: `baseUrl`, una contraseña de práctica y `teacherEmail`/`teacherPassword` **vacíos**. Los tokens se guardan durante la ejecución y nunca en el repositorio. Las credenciales de un teacher se pasan al ejecutar, no se escriben en el archivo:
+
+```bash
+pnpm start:dev   # en otra terminal
+
+npx newman@6.2.3 run postman/coursehub.postman_collection.json \
+  -e postman/local.postman_environment.json \
+  --env-var "teacherEmail=<correo de un teacher>" \
+  --env-var "teacherPassword=<su contraseña>"
+```
+
+En Postman: **Import** → ambos archivos → seleccionar el entorno *CourseHub local* → **Run collection**. Un usuario teacher lo crea una persona autorizada (ver *Roles*).

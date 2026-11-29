@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -17,7 +18,8 @@ import { UpdateStatusDto } from './dto/update-status.dto.js';
 import { ParseIntPipe } from './pipes/parse-int.pipe.js';
 import { EnrollmentsService } from '../enrollments/enrollments.service.js';
 
-@Controller('students')
+@ApiTags('students')
+@Controller({ path: 'students', version: '1' })
 export class StudentsController {
   constructor(
     private readonly studentsService: StudentsService,
