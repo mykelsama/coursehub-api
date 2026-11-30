@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,12 +10,18 @@ import { Course } from './entities/course.entity.js';
 import { CreateCourseDto } from './dto/create-course.dto.js';
 import { CoursesQueryDto } from './dto/courses-query.dto.js';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type.js';
+import {
+  COURSE_EVENTS_PUBLISHER,
+  type CourseEventsPublisher,
+} from './events/course-events.publisher.js';
 
 @Injectable()
 export class CoursesService {
   constructor(
     @InjectRepository(Course)
     private readonly coursesRepository: Repository<Course>,
+    @Inject(COURSE_EVENTS_PUBLISHER)
+    private readonly courseEvents: CourseEventsPublisher,
   ) {}
 
   async findAll(query: CoursesQueryDto) {
@@ -50,7 +57,7 @@ export class CoursesService {
     return course;
   }
 
-  create(
+  async create(
     createCourseDto: CreateCourseDto,
     actor: AuthenticatedUser,
   ): Promise<Course> {
@@ -58,7 +65,11 @@ export class CoursesService {
       ...createCourseDto,
       createdByUserId: actor.id,
     });
-    return this.coursesRepository.save(course);
+    const saved = await this.coursesRepository.save(course);
+
+    // Se notifica solo después de persistir: nunca se anuncia un curso que no existe.
+    this.courseEvents.courseCreated(saved);
+    return saved;
   }
 
   async remove(id: number): Promise<Course> {

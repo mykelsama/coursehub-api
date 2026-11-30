@@ -1,0 +1,29 @@
+# Dependencias y resultados locales: la imagen los genera por su cuenta.
+node_modules
+dist
+coverage
+*.tsbuildinfo
+
+# Secretos y configuración local: nunca entran en la imagen.
+.env
+.env.*
+!.env.example
+!.env.docker.example
+
+# Control de versiones, CI, editores.
+.git
+.github
+.vscode
+.idea
+
+# Nada de esto se necesita para compilar ni ejecutar la API.
+test
+postman
+scripts
+*.md
+*.png
+*.log
+Dockerfile
+.dockerignore
+vitest.config*.ts
+oxlint.json

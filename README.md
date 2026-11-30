@@ -899,3 +899,85 @@ npx newman@6.2.3 run postman/coursehub.postman_collection.json \
 ```
 
 En Postman: **Import** → ambos archivos → seleccionar el entorno *CourseHub local* → **Run collection**. Un usuario teacher lo crea una persona autorizada (ver *Roles*).
+
+## Docker y producción (semana 15 · sesión 29)
+
+El `Dockerfile` es **multi-etapa**: `build` instala todas las dependencias y compila; `prod-deps` instala solo las de producción; la etapa final `runtime` recibe únicamente `package.json`, `node_modules` de producción y `dist/`, se ejecuta como el usuario `node` (no root) y define `NODE_ENV=production`. `.dockerignore` excluye `node_modules`, `dist`, `.env*`, `.git`, pruebas y documentación.
+
+**Construir y ejecutar**
+
+```bash
+docker build -t coursehub-api:1.0 .
+
+cp .env.docker.example .env.docker   # valores de práctica; .env.docker está en .gitignore
+docker run --rm -p 3000:3000 --env-file .env.docker coursehub-api:1.0
+
+curl http://localhost:3000/          # ruta de salud → 200 "CourseHub API esta en línea"
+```
+
+La imagen define un `HEALTHCHECK` sobre `GET /`. En producción `/docs` no se publica (responde `404`).
+
+**Variables requeridas** (se pasan al contenedor; la imagen no contiene ningún valor real):
+
+| Variable | Obligatoria | Ejemplo / por defecto |
+|----------|-------------|-----------------------|
+| `DB_HOST` | Sí | `host.docker.internal` (PostgreSQL de tu máquina) |
+| `DB_PORT` | No | `5432` |
+| `DB_NAME` | Sí | `coursehub` |
+| `DB_USER` | Sí | `postgres` |
+| `DB_PASSWORD` | Sí | — |
+| `JWT_SECRET` | Sí | ≥ 32 caracteres aleatorios |
+| `JWT_EXPIRES_IN` | No | `15m` |
+| `CORS_ORIGINS` | Sí en producción | `https://app.ejemplo.com` |
+| `PORT` | No | `3000` |
+
+**Limitación conocida:** con `NODE_ENV=production`, TypeORM no crea tablas (`synchronize: false`) y el proyecto aún no tiene migraciones, por lo que el esquema de la base debe existir previamente.
+
+**Verificación sin Docker:** se reprodujo la etapa `runtime` en una carpeta limpia (solo `package.json`, lockfile, `dist/` y `pnpm install --prod`; sin `src/`, `.env` ni dependencias de desarrollo). Con las variables pasadas desde fuera y `NODE_ENV=production`, la API arrancó: `GET /` → `200`, `GET /v1/courses` → `200`, `/docs` → `404`. La imagen en sí aún debe construirse con Docker en ejecución.
+
+## Carga básica y extensión WebSocket (semana 15 · sesión 30)
+
+### Prueba de carga básica
+
+`scripts/load-test.mjs` mide latencia y códigos de estado con un número pequeño y controlado de solicitudes. **Mide; no certifica capacidad.** Límites de seguridad: solo destinos locales, máximo 1000 solicitudes y 20 concurrentes.
+
+```bash
+node scripts/load-test.mjs --url "http://localhost:3000/v1/courses?limit=10" --requests 100 --concurrency 10
+node scripts/load-test.mjs --url http://localhost:3000/v1/auth/me --requests 100 --concurrency 10 --token <jwt>
+```
+
+**Hipótesis:** con 10 solicitudes concurrentes, una ruta pública y una protegida responden sin errores hasta 100 solicitudes; al superar el límite global (100 solicitudes por minuto, por IP y ruta) responden `429`.
+
+**Entorno:** Windows 10, Node 22.16, PostgreSQL local, build de producción (`node dist/main`), base `coursehub_test`, una sola instancia, mismo equipo como cliente.
+
+| Escenario | Solicitudes / concurrencia | Códigos | p50 | p95 | Máx. |
+|-----------|---------------------------|---------|-----|-----|------|
+| A. `GET /v1/courses` (pública, en frío) | 100 / 10 | 100 × `200` | 7.7 ms | 1129 ms | 1279 ms |
+| A'. `GET /v1/courses` tras calentar con 10 solicitudes | 90 / 10 | 90 × `200` | 44 ms | 85 ms | 165 ms |
+| B. `GET /v1/auth/me` (protegida, JWT) | 100 / 10 | 100 × `200` | 80 ms | 139 ms | 232 ms |
+| C. `GET /v1/courses`, 50 más en el mismo minuto | 50 / 10 | 50 × `429` | 45 ms | 96 ms | 197 ms |
+
+**Conclusiones:** la hipótesis se cumple. El p95 alto de A no es un límite de la API: las primeras ~10 solicitudes concurrentes esperan a que se abran las conexiones a PostgreSQL (calentamiento: p50 ≈ 500 ms); en caliente (A') el p95 baja a 85 ms. Los `429` de C son el limitador de solicitudes funcionando, no un fallo. Estos números dependen del equipo y no deben extrapolarse a producción.
+
+### Extensión: notificaciones en tiempo real por WebSocket
+
+**Caso de uso:** cuando un docente o admin crea un curso, los clientes autenticados reciben el evento `course.created` sin tener que consultar la API.
+
+- **Arquitectura:** `CoursesService.create` publica el evento a través del puerto `CourseEventsPublisher` (`COURSE_EVENTS_PUBLISHER`), solo **después** de guardar el curso. `CoursesGateway` (Socket.IO) es el adaptador que lo emite; la lógica de negocio no depende de WebSocket. La API REST, sus guards y su documentación no cambian.
+- **Seguridad:** el namespace `/courses` solo acepta conexiones con un JWT válido (el mismo de `POST /v1/auth/login`). Sin token o con token inválido, el servidor emite `error` `{ statusCode: 401, message: 'Unauthorized' }` y cierra la conexión. Los WebSockets usan los mismos orígenes CORS (`CORS_ORIGINS`) que HTTP.
+- **Evento** `course.created`: `{ id, title, level, createdByUserId }`.
+
+**Cómo comprobarlo**
+
+```js
+// npm i socket.io-client   (cliente de ejemplo, Node o navegador)
+import { io } from 'socket.io-client';
+
+const socket = io('http://localhost:3000/courses', { auth: { token: '<accessToken>' } });
+socket.on('course.created', (course) => console.log('Nuevo curso:', course));
+socket.on('error', (error) => console.error(error)); // 401 si el token no es válido
+```
+
+Luego crea un curso con `POST /v1/courses` usando un token de teacher o admin: el cliente imprime el evento.
+
+**Pruebas:** `test/courses-events.e2e-spec.ts` verifica con un cliente Socket.IO real que se rechazan conexiones sin token o con token inválido, que un cliente autenticado recibe `course.created` con los datos del curso creado y que una creación rechazada (`403`) no emite nada. `courses.service.spec.ts` verifica que el evento se publica después de guardar y nunca si el guardado falla.

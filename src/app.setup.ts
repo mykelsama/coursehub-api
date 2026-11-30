@@ -4,7 +4,26 @@ import {
   VersioningType,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { IoAdapter } from '@nestjs/platform-socket.io';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { Server, ServerOptions } from 'socket.io';
+
+/** Adaptador Socket.IO que aplica a los WebSockets los mismos orígenes CORS que a HTTP. */
+class CorsIoAdapter extends IoAdapter {
+  constructor(
+    app: INestApplication,
+    private readonly origins: string[],
+  ) {
+    super(app);
+  }
+
+  override createIOServer(port: number, options?: ServerOptions): Server {
+    return super.createIOServer(port, {
+      ...options,
+      cors: { origin: this.origins },
+    } as ServerOptions);
+  }
+}
 
 /**
  * Configuración compartida entre `main.ts` y las pruebas e2e, para que las
@@ -36,6 +55,8 @@ export function configureApp(app: INestApplication): void {
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   });
+
+  app.useWebSocketAdapter(new CorsIoAdapter(app, origins));
 }
 
 export const DOCS_PATH = 'docs';
