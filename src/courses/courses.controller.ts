@@ -57,8 +57,13 @@ export class CoursesController {
   ) {}
 
   @Get(':id/enrollments')
-  @ApiOperation({ summary: 'Lista las matrículas de un curso' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.TEACHER, UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Lista las matrículas de un curso (teacher o admin)' })
   @ApiOkResponse({ description: 'Matrículas del curso' })
+  @ApiUnauthorizedResponse({ description: 'Falta el token o es inválido', type: ErrorResponseDto })
+  @ApiForbiddenResponse({ description: 'El rol no es teacher ni admin', type: ErrorResponseDto })
   findEnrollments(@Param('id', ParseIntPipe) id: number) {
     return this.enrollmentsService.findByCourse(id);
   }

@@ -775,10 +775,13 @@ El registro nunca acepta un rol: un cuerpo con `role` responde `400`. Los roles 
 |------|--------|
 | `POST /v1/auth/register`, `POST /v1/auth/login` | Pública (el login tiene límite de solicitudes) |
 | `GET /v1/auth/me` | Requiere JWT |
-| `GET /v1/courses`, `GET /v1/courses/:id`, `GET /v1/courses/:id/enrollments` | Pública |
+| `GET /v1/courses`, `GET /v1/courses/:id` | Pública |
+| `GET /v1/courses/:id/enrollments` | JWT y rol `teacher` o `admin` |
 | `POST /v1/courses` | JWT y rol `teacher` o `admin`; el curso queda a nombre de quien lo crea |
 | `PATCH /v1/courses/:id` | JWT y rol `teacher` o `admin`; un docente solo modifica sus propios cursos |
 | `DELETE /v1/courses/:id` | JWT y rol `admin` (ruta exclusiva de administración) |
+| `GET` en `/v1/students` y `/v1/enrollments` (incluye `/v1/students/:id/enrollments`) | JWT y rol `teacher` o `admin` (datos personales) |
+| `POST`, `PATCH`, `DELETE` en `/v1/students` y `/v1/enrollments` | JWT y rol `admin` |
 
 La propiedad de un curso se toma del usuario autenticado, nunca del cuerpo de la petición. Los cursos sin propietario solo los modifica un administrador.
 
@@ -933,7 +936,7 @@ La imagen define un `HEALTHCHECK` sobre `GET /`. En producción `/docs` no se pu
 
 **Limitación conocida:** con `NODE_ENV=production`, TypeORM no crea tablas (`synchronize: false`) y el proyecto aún no tiene migraciones, por lo que el esquema de la base debe existir previamente.
 
-**Verificación sin Docker:** se reprodujo la etapa `runtime` en una carpeta limpia (solo `package.json`, lockfile, `dist/` y `pnpm install --prod`; sin `src/`, `.env` ni dependencias de desarrollo). Con las variables pasadas desde fuera y `NODE_ENV=production`, la API arrancó: `GET /` → `200`, `GET /v1/courses` → `200`, `/docs` → `404`. La imagen en sí aún debe construirse con Docker en ejecución.
+**Verificación sin Docker:** se reprodujo la etapa `runtime` en una carpeta limpia (solo `package.json`, lockfile, `dist/` y `pnpm install --prod`; sin `src/`, `.env` ni dependencias de desarrollo). Con las variables pasadas desde fuera y `NODE_ENV=production`, la API arrancó: `GET /` → `200`, `GET /v1/courses` → `200`, `/docs` → `404`. Después, la imagen `coursehub-api:1.0` se construyó y ejecutó en Docker Desktop (ver *Carga básica contra el contenedor Docker* en la sesión 30).
 
 ## Carga básica y extensión WebSocket (semana 15 · sesión 30)
 
@@ -959,6 +962,31 @@ node scripts/load-test.mjs --url http://localhost:3000/v1/auth/me --requests 100
 
 **Conclusiones:** la hipótesis se cumple. El p95 alto de A no es un límite de la API: las primeras ~10 solicitudes concurrentes esperan a que se abran las conexiones a PostgreSQL (calentamiento: p50 ≈ 500 ms); en caliente (A') el p95 baja a 85 ms. Los `429` de C son el limitador de solicitudes funcionando, no un fallo. Estos números dependen del equipo y no deben extrapolarse a producción.
 
+### Carga básica contra el contenedor Docker
+
+Entorno: contenedor `coursehub-api:1.0` en Docker Desktop (Windows), PostgreSQL local
+accedido por `host.docker.internal`, `NODE_ENV=production`. Prueba local y autorizada,
+con `scripts/load-test.mjs` contra `GET /v1/courses?limit=10` sin autenticación.
+
+| Corrida | Peticiones | Concurrencia | Resultado | p50 | p95 | máx |
+|---|---|---|---|---|---|---|
+| Inicial | 100 | 10 | 100 × 200 | 155 ms | 1315 ms | 1466 ms |
+| Repetida | 90 | 10 | 90 × 200 | 139 ms | 956 ms | 1241 ms |
+| Límite | 200 | 20 | 100 × 200, 100 × 429 | 245 ms | 1179 ms | 2076 ms |
+
+Observaciones:
+- Sin errores de red ni 5xx en ninguna corrida.
+- El limitador global (100 peticiones por minuto) responde 429 al superarse y protege
+  la API: tras agotarse la ventana, rechazar es rápido (p50 ~60 ms).
+- La latencia típica es baja (p50 ~140 ms), pero el p95 se mantiene cerca de 1 s con
+  concurrencia 10, incluso repitiendo la prueba. Posibles causas, sin confirmar:
+  tamaño del pool de conexiones a PostgreSQL y la red entre el contenedor y la base
+  en el host.
+- Para mejorar: medir con un pool mayor, añadir un índice o caché a la consulta de
+  listado si crece la tabla, y repetir en un entorno con la base en la misma red.
+- Límite de la prueba: una sola máquina, una ruta pública, sin autenticación, y el
+  cliente de carga compite por recursos con el contenedor.
+
 ### Extensión: notificaciones en tiempo real por WebSocket
 
 **Caso de uso:** cuando un docente o admin crea un curso, los clientes autenticados reciben el evento `course.created` sin tener que consultar la API.
@@ -981,3 +1009,10 @@ socket.on('error', (error) => console.error(error)); // 401 si el token no es v�
 Luego crea un curso con `POST /v1/courses` usando un token de teacher o admin: el cliente imprime el evento.
 
 **Pruebas:** `test/courses-events.e2e-spec.ts` verifica con un cliente Socket.IO real que se rechazan conexiones sin token o con token inválido, que un cliente autenticado recibe `course.created` con los datos del curso creado y que una creación rechazada (`403`) no emite nada. `courses.service.spec.ts` verifica que el evento se publica después de guardar y nunca si el guardado falla.
+
+## Revisión final y defensa (semana 16 · sesiones 31 y 32)
+
+- [`docs/revision-final.md`](docs/revision-final.md): revisión técnica con evidencia (arquitectura, seguridad, calidad, contrato, operación), tres riesgos clasificados por impacto y esfuerzo, la corrección aplicada y lo que queda explícitamente fuera de alcance.
+- [`docs/guion-demo.md`](docs/guion-demo.md): guion de demostración (preparación, cuentas de práctica, plan de respaldo, seis bloques con comportamiento observable) y respuestas a las preguntas de defensa.
+
+**Corrección aplicada:** estudiantes y matrículas eran accesibles sin autenticación (`GET /v1/students` sin token respondía `200` con datos personales). Ahora requieren JWT: leer exige `teacher` o `admin` y escribir exige `admin` (ver *Política de rutas*). Lo verifica `test/access-policy.e2e-spec.ts`. **Cambio incompatible:** los clientes que leían estos datos sin token ahora reciben `401`.

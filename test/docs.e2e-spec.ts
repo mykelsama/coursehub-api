@@ -90,4 +90,15 @@ describe('OpenAPI document (e2e)', () => {
       'advanced',
     ]);
   });
+
+  it('marks student and enrollment routes with Bearer', () => {
+    for (const path of ['/v1/students', '/v1/enrollments']) {
+      for (const operation of Object.values(doc.paths[path])) {
+        expect(operation.security).toEqual([{ bearer: [] }]);
+        expect(Object.keys(operation.responses)).toEqual(
+          expect.arrayContaining(['401', '403']),
+        );
+      }
+    }
+  });
 });
